@@ -1,0 +1,166 @@
+---
+title: "Projet Series Chronologiques"
+output: html_notebook
+---
+On commence par importer les données.
+```{r}
+data<-scan("ozone.txt")
+concentration<-ts(data,start=c(1955,1),frequency=12)
+print(concentration)
+```
+ Aperçu des valeurs : 5 prem lignes + 5 derniere lignes
+```{r}
+print(head(concentration,n=60))
+print(tail(concentration ,n=60))
+```
+ Description de la serie
+```{r}
+summary(concentration)
+```
+
+
+```{r}
+boxplot(concentration,xlab="Concentration en Ozone",ylab="µg/m³",col="blue")
+```
+ Detection des valeurs aberrantes
+```{r}
+library(forecast)
+outliers<-tsoutliers(concentration)
+print(outliers)
+```
+ Aucune observations aberrantes n'est observées
+```{r}
+plot(concentration,col="blue",xlab="Date",ylab="Concentration",main="Evolution de la concentration d'ozone dans l'air")
+```
+```{r}
+plot(acf(concentration),main="Autocorrelation Function ACF",col="red",xlab="k")
+```
+```{r}
+plot(pacf(concentration),main="Partial Autocorrelation Function PACF",col="green",xlab="k")
+```
+Decomposition de la serie 
+
+Visualisation de la tendance par moyenne mobile
+
+```{r}
+plot(concentration,col="blue",xlab="Date",ylab="Niveau d'ozone",main="moyennes mensuelles des niveaux d'ozone")
+MoyenneMobile<-filter(concentration,rep(1/12,12))
+lines(MoyenneMobile,col="red")
+
+```
+ Test de stationnarité, faut noter que le H0 de KPSS n'est pas le meme que de ADF
+```{r}
+library(tseries)   
+
+adf.test(concentration,k=12)
+kpss.test(concentration)
+```
+ La serie n'est pas stationnaire, On différencie la série une première fois.
+```{r}
+concentration_Diff<-diff(concentration)
+plot(concentration_Diff,col="red",main="Serie differenciée",xlab="Date",ylab="Xt -Xt-1")
+```
+ Test de Stationnarité
+```{r}
+adf.test(concentration_Diff,k=12)
+kpss.test(concentration_Diff) 
+```
+ La Serie differenciée est stationnaire
+```{r}
+plot(acf(concentration_Diff,lag.max = 40),main="Autocorrelation Function ACF",col="red",xlab="k",ylab="Autocorrelation")
+```
+```{r}
+plot(pacf(concentration_Diff,lag.max = 40),main="Partial Autocorrelation Function PACF",col="green",ylab="Partial Autocorrelation")
+```
+pour determiner les ordres du modele, on differencie une deuxieme fois:
+```{r}
+concentration_Diff2<-diff(concentration_Diff,differences = 12)
+plot(acf(concentration_Diff2,lag.max = 40),main="Autocorrelation Function ACF Differenciée 2 fois ",col="red",xlab="k",ylab="Autocorrelation")
+
+```
+```{r}
+plot(pacf(concentration_Diff2,lag.max = 40),main="Partial Autocorrelation Function PACF",col="blue",xlab="k",ylab="Autocorrelation")
+
+```
+
+```{r}
+model <- auto.arima(concentration,
+                    seasonal = TRUE,
+                    D = 1,
+                    max.p = 1,
+                    max.q = 2,
+                    max.P = 2,
+                    max.Q = 2,
+                    d = 1,
+                    stepwise = TRUE,
+                    trace = TRUE,
+                    approximation = FALSE)
+
+```
+```{r}
+model<-arima(concentration, order = c(1,1,0), seasonal = c(2,1,0))
+summary(model)
+
+```
+Prévision :
+```{r}
+n <- length(concentration)
+n_train <- 200  
+
+concentration_train <- window(concentration, start = start(concentration), end = time(concentration)[n_train])
+concentration_test <- window(concentration, start = time(concentration)[n_train + 1])
+
+
+model_train <- arima(concentration_train, order = c(4,1,0), seasonal = list(order = c(2,1,0), period = 12))
+
+h <- length(concentration_test)
+forecasts <- predict(model_train, n.ahead = h)
+
+x <- 1:n
+train_indices <- 1:n_train
+test_indices <- (n_train + 1):n
+
+
+plot(x[train_indices], concentration_train, type = "l", col = "blue", 
+     ylab = "Niveau d'ozone", xlab = "Temps", 
+     main = "Prévision SARIMA - Entraînement sur 200 premières observations",
+     xlim = c(1, n), ylim = range(c(concentration, forecasts$pred)))
+
+
+lines(x[test_indices], forecasts$pred, col = "green", lwd = 2)
+
+lines(x[test_indices], concentration_test, col = "red", lty = 2, lwd = 2)
+
+legend("topleft", 
+       legend = c("Train (200 obs)", "Prévisions", "Valeurs réelles"), 
+       col = c("blue", "green", "red"), 
+       lty = c(1, 1, 2),
+       lwd = c(1, 2, 2))
+```
+Maintenant, essayons de faire des previsions à posteriori :
+```{r}
+c_reelle <- window(concentration, end = c(1972, 12))
+
+
+concentration_predite <- predict(model, n.ahead = 10)
+
+plot(c_reelle, type = "l", col = "blue", ylim = range(c(c_reelle, concentration_predite$pred)), ylab = "Concentration", main = "Comparaison : réelle vs. prédite")
+lines(concentration_predite$pred, col = "red")
+legend("topright", legend = c("Réelle", "Prédite"), col = c("blue", "red"))
+
+```
+Validation du modèle :
+
+```{r}
+Box.test(model$residuals,type="Ljung-Box")
+Box.test(model$residuals,type="Box-Pierce")
+ 
+```
+ Les bruits ne sont pas blancs
+```{r}
+qqnorm(model$residuals)
+```
+```{r}
+plot(model$residuals)
+
+```{r}
